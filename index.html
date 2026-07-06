@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#081a33">
+  <title>Histórico Operacional PWA</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <button id="backBtn" class="iconBtn hidden" aria-label="Voltar">←</button>
+      <div>
+        <strong class="brand">HISTÓRICO OPERACIONAL</strong>
+        <small id="subtitle">Tela inicial</small>
+      </div>
+      <button id="savedBtn" class="iconBtn" aria-label="Salvos">▣</button>
+    </header>
+
+    <main id="screen"></main>
+
+    <nav class="bottomnav">
+      <button data-nav="home" class="active">🏠<span>Home</span></button>
+      <button data-nav="saved">🔖<span>Salvos</span></button>
+      <button data-nav="ai">🤖<span>IA</span></button>
+      <button data-nav="config">⚙️<span>Config</span></button>
+    </nav>
+  </div>
+
+  <template id="btnTpl"><button class="choice"></button></template>
+  <script src="app.js"></script>
+</body>
+</html>
