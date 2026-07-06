@@ -102,45 +102,119 @@ document.querySelectorAll('.bottomnav button').forEach(b=>b.onclick=()=>{documen
 if('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js');
 home();
 
-// ===== Integração Gemini adicionada na versão v4 =====
+// ===== Integração Gemini corrigida na versão v5 =====
 function aiAssistant(){
  setTitle('Assistente IA Gemini');
  const key=localStorage.getItem('gemini_api_key')||'';
- const model=localStorage.getItem('gemini_model')||'gemini-3.5-flash';
+ const model=localStorage.getItem('gemini_model')||'gemini-2.5-flash';
  render(`<div class="notice"><span>Modo online com Gemini</span><b>API</b></div>
- <div class="card"><b>Como usar</b><p>Descreva a ocorrência em linguagem simples. O Gemini vai sugerir natureza, perguntas faltantes, providências, artigos de apoio e um modelo de histórico.</p><p class="muted">Evite inserir nomes completos, CPF, telefone, endereço exato ou dados sensíveis em testes.</p></div>
+ <div class="card"><b>Como usar</b><p>Descreva a ocorrência em linguagem simples. O Gemini fará perguntas se faltar informação essencial ou gerará um histórico pronto para copiar.</p><p class="muted">Evite inserir nomes completos, CPF, telefone, endereço exato ou dados sensíveis em testes.</p></div>
  <div class="formGroup"><label>Chave API do Gemini</label><input class="input" id="geminiKey" type="password" placeholder="Cole sua chave do Google AI Studio aqui" value="${escapeAttr(key)}"></div>
- <div class="formGroup"><label>Modelo Gemini</label><input class="input" id="geminiModel" value="${escapeAttr(model)}" placeholder="Ex.: gemini-3.5-flash"></div>
+ <div class="formGroup"><label>Modelo Gemini</label><input class="input" id="geminiModel" value="${escapeAttr(model)}" placeholder="Ex.: gemini-2.5-flash"></div>
  <button class="smallBtn primary" id="saveGemini">Salvar chave neste aparelho</button>
  <button class="smallBtn" id="showGemini">Mostrar/ocultar</button>
  <div class="formGroup"><label>Descreva a ocorrência</label><textarea class="input" id="aiText" placeholder="Ex.: Atendi um homem embriagado que bateu em outro durante um baile..."></textarea></div>
- <button class="choice navy" id="askAi">Analisar com Gemini</button>
+ <button class="choice navy" id="askAi">Gerar histórico com Gemini</button>
+ <button class="smallBtn primary" id="copyAi">Copiar histórico</button>
  <div class="card result" id="aiResult">A resposta aparecerá aqui.</div>`);
- $('#saveGemini').onclick=()=>{localStorage.setItem('gemini_api_key',$('#geminiKey').value.trim()); localStorage.setItem('gemini_model',$('#geminiModel').value.trim()||'gemini-3.5-flash'); alert('Configuração salva somente neste aparelho/navegador.');};
+ $('#saveGemini').onclick=()=>{localStorage.setItem('gemini_api_key',$('#geminiKey').value.trim()); localStorage.setItem('gemini_model',$('#geminiModel').value.trim()||'gemini-2.5-flash'); alert('Configuração salva somente neste aparelho/navegador.');};
  $('#showGemini').onclick=()=>{$('#geminiKey').type=$('#geminiKey').type==='password'?'text':'password'};
  $('#askAi').onclick=askGemini;
+ $('#copyAi').onclick=()=>navigator.clipboard.writeText($('#aiResult').innerText||'').then(()=>alert('Texto copiado.'));
  updateBack();
+}
+
+function buildGeminiPrompt(relato){
+ return `Você é um assistente de apoio à redação de histórico policial para policial militar da Brigada Militar do Rio Grande do Sul, Brasil.
+
+REGRAS OBRIGATÓRIAS:
+- Não invente fatos, nomes, horários, locais, lesões, objetos ou providências.
+- Não escreva parecer jurídico, aula, checklist, explicação, análise, JSON ou Markdown.
+- Não mostre campos técnicos da API, tokens, object, model, type, candidates ou metadados.
+- Não substitua autoridade policial, normas internas, POP ou decisão do policial.
+- Use linguagem operacional, impessoal, cronológica e objetiva, pronta para copiar e colar no BA/BO.
+- Se faltarem informações essenciais para um histórico minimamente seguro, faça no máximo 5 perguntas objetivas em lista curta e pare.
+- Se houver dados suficientes, responda SOMENTE com o histórico, sem comentários antes ou depois.
+
+FORMATO DE SAÍDA, quando houver dados suficientes:
+FATO:
+[descrever a natureza provável de forma simples]
+
+SITUAÇÃO:
+[descrever acionamento, local genérico se informado, circunstâncias iniciais e fundada suspeita quando houver]
+
+HISTÓRICO:
+[relato cronológico, técnico e impessoal dos fatos narrados]
+
+PROVIDÊNCIAS:
+[descrever somente providências informadas ou claramente decorrentes do relato, sem inventar]
+
+RESULTADO:
+[descrever encerramento/apresentação/orientação/apreensão/condução, somente se informado]
+
+RELATO DO POLICIAL:
+${relato}`;
+}
+
+function extractGeminiText(data){
+ // Resposta padrão do endpoint generateContent.
+ let text = data?.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('\n').trim();
+ if(text) return cleanAiText(text);
+
+ // Compatibilidade com respostas no formato Interactions/API alternativa.
+ text = data?.output_text || data?.text || '';
+ if(text) return cleanAiText(text);
+
+ if(Array.isArray(data?.output)){
+  text = data.output.flatMap(o=>o.content||[]).map(c=>c.text||c.content||'').join('\n').trim();
+  if(text) return cleanAiText(text);
+ }
+
+ if(Array.isArray(data?.steps)){
+  const parts=[];
+  for(const step of data.steps){
+   if(step.type==='model_output' && Array.isArray(step.content)){
+    for(const c of step.content){ if(c.text) parts.push(c.text); }
+   }
+  }
+  text=parts.join('\n').trim();
+  if(text) return cleanAiText(text);
+ }
+
+ return 'A IA respondeu, mas o aplicativo não conseguiu localizar o texto do histórico na resposta. Tente novamente ou altere o modelo para gemini-2.5-flash.';
+}
+
+function cleanAiText(text){
+ const t=String(text).trim();
+ // Caso a resposta venha como JSON em texto, tenta extrair apenas o conteúdo útil.
+ if(t.startsWith('{') || t.startsWith('[')){
+  try{return extractGeminiText(JSON.parse(t));}catch(e){}
+ }
+ return t.replace(/^```(?:json|text|markdown)?/i,'').replace(/```$/,'').trim();
 }
 
 async function askGemini(){
  const key=$('#geminiKey').value.trim();
- const model=$('#geminiModel').value.trim()||'gemini-3.5-flash';
+ const model=$('#geminiModel').value.trim()||'gemini-2.5-flash';
  const text=$('#aiText').value.trim();
  if(!key) return alert('Cole sua chave API do Gemini primeiro.');
  if(!text) return alert('Descreva a ocorrência primeiro.');
  localStorage.setItem('gemini_api_key',key); localStorage.setItem('gemini_model',model);
  $('#aiResult').textContent='Analisando com Gemini...';
- const prompt=`Você é um assistente de apoio à redação de histórico policial para policial militar do Rio Grande do Sul, Brasil. Não invente fatos. Não substitua autoridade policial, normas internas, POP ou análise jurídica. Responda em português do Brasil. Com base no relato abaixo, entregue:\n1) Naturezas prováveis da ocorrência;\n2) Artigos/leis de apoio possíveis, separando certeza de hipótese;\n3) Perguntas complementares que o policial deve responder;\n4) Checklist operacional cauteloso baseado em POP/boas práticas;\n5) Modelo de histórico policial objetivo em formato FATO / SITUAÇÃO / HISTÓRICO / PROVIDÊNCIAS / RESULTADO.\nRelato: ${text}`;
+ const prompt=buildGeminiPrompt(text);
  try{
-  const res=await fetch('https://generativelanguage.googleapis.com/v1beta/interactions',{
+  const url=`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+  const res=await fetch(url,{
     method:'POST',
-    headers:{'Content-Type':'application/json','x-goog-api-key':key},
-    body:JSON.stringify({model,input:prompt})
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({
+      contents:[{role:'user',parts:[{text:prompt}]}],
+      generationConfig:{temperature:0.2}
+    })
   });
   const data=await res.json();
   if(!res.ok){throw new Error(data.error?.message||'Erro na API. Verifique chave, cota, modelo e internet.');}
-  const out=data.output_text || data.text || (data.output||[]).map(x=>x.text||x.content||'').join('\n') || JSON.stringify(data,null,2);
-  $('#aiResult').textContent=out;
+  $('#aiResult').textContent=extractGeminiText(data);
  }catch(err){
   $('#aiResult').textContent='Não foi possível consultar o Gemini. Motivo: '+err.message+'\n\nVocê ainda pode usar o gerador offline do aplicativo.';
  }
